@@ -12,6 +12,9 @@ interface LinExecDao {
   @Query("SELECT * FROM software_profiles ORDER BY isBuiltIn DESC, addedAt DESC")
   fun observeProfiles(): Flow<List<SoftwareProfileEntity>>
 
+  @Query("SELECT name FROM software_profiles")
+  suspend fun getProfileNames(): List<String>
+
   @Query("SELECT COUNT(*) FROM software_profiles")
   suspend fun countProfiles(): Int
 

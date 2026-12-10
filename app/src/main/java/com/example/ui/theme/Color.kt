@@ -2,48 +2,53 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Dark Systems Engineering Palette
-val ObsidianBg = Color(0xFF0B0F14)
-val CarbonSurface = Color(0xFF111720)
-val SlateSurfaceVariant = Color(0xFF18212C)
-val HairlineOutline = Color(0xFF283546)
+// Serious Soft Neumorphism Black Palette (Industrial Graphite & Obsidian)
+val NeuBaseBg = Color(0xFF0E1014)
+val NeuSurfaceRaised = Color(0xFF15181E)
+val NeuSurfaceElevated = Color(0xFF1C2028)
+val NeuSurfaceInset = Color(0xFF090B0E)
 
-val PhosphorEmerald = Color(0xFF2EE59D)
-val DeepEmeraldContainer = Color(0xFF0C3B2A)
-val MintOnEmeraldContainer = Color(0xFFA7F3D0)
+val NeuHighlightEdge = Color(0x14FFFFFF)
+val NeuShadowEdge = Color(0xCC030406)
+val NeuSubtleOutline = Color(0xFF262B35)
 
-val ElectricCyan = Color(0xFF38BDF8)
-val DeepCyanContainer = Color(0xFF0D3349)
-val IceOnCyanContainer = Color(0xFFBAE6FD)
+// Restrained Professional Accents (Muted Steel Blue, Silver Slate, Subtle Amber)
+val SteelAccent = Color(0xFF7CA7D9)
+val DeepSteelContainer = Color(0xFF192433)
+val SilverOnSteel = Color(0xFFD6E4F5)
 
-val WineAmber = Color(0xFFF59E0B)
-val DeepAmberContainer = Color(0xFF3F2808)
-val WarmOnAmberContainer = Color(0xFFFDE68A)
+val SlateTealAccent = Color(0xFF6B9E9B)
+val DeepTealContainer = Color(0xFF172727)
+val MistOnTeal = Color(0xFFCDE5E3)
 
-val SignalRose = Color(0xFFFB7185)
-val DeepRoseContainer = Color(0xFF4C1120)
+val MutedAmberAccent = Color(0xFFC99A4E)
+val DeepAmberContainer = Color(0xFF2A2112)
+val WarmOnAmberContainer = Color(0xFFEDD8B2)
 
-val InkLight = Color(0xFFE6EDF3)
-val MutedSlateText = Color(0xFF93A4B8)
+val MutedCrimson = Color(0xFFD16976)
+val DeepRoseContainer = Color(0xFF33181D)
 
-// Light Palette
-val PaperBg = Color(0xFFF4F7FA)
-val CrispWhite = Color(0xFFFFFFFF)
-val SoftSlateSurface = Color(0xFFE8EEF5)
-val LightOutline = Color(0xFFC5D0DE)
+val InkLight = Color(0xFFE5E7EB)
+val MutedSlateText = Color(0xFF8E96A4)
 
-val ForestEmerald = Color(0xFF059669)
-val LightEmeraldContainer = Color(0xFFD1FAE5)
-val DarkOnEmeraldContainer = Color(0xFF064E3B)
+// Light fallback palette
+val PaperBg = Color(0xFFF1F3F6)
+val CrispWhite = Color(0xFFFAFBFD)
+val SoftSlateSurface = Color(0xFFE4E7ED)
+val LightOutline = Color(0xFFCBD1DB)
 
-val CobaltCyan = Color(0xFF0284C7)
-val LightCyanContainer = Color(0xFFE0F2FE)
-val DarkOnCyanContainer = Color(0xFF0C4A6E)
+val LightSteelAccent = Color(0xFF2B5B84)
+val LightSteelContainer = Color(0xFFDCE8F5)
+val DarkOnSteelContainer = Color(0xFF122B40)
 
-val OchreAmber = Color(0xFFD97706)
-val LightAmberContainer = Color(0xFFFEF3C7)
-val DarkOnAmberContainer = Color(0xFF78350F)
+val LightTealAccent = Color(0xFF2D6A67)
+val LightTealContainer = Color(0xFFD7ECEA)
+val DarkOnTealContainer = Color(0xFF133331)
 
-val CrimsonError = Color(0xFFE11D48)
-val InkDark = Color(0xFF0F172A)
-val MutedDarkText = Color(0xFF475569)
+val LightAmberAccent = Color(0xFF8F6521)
+val LightAmberContainer = Color(0xFFF5E6C8)
+val DarkOnAmberContainer = Color(0xFF47310D)
+
+val CrimsonError = Color(0xFFB91C1C)
+val InkDark = Color(0xFF111827)
+val MutedDarkText = Color(0xFF4B5563)

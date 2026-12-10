@@ -44,41 +44,52 @@ class LinExecRepository(
   suspend fun initializeEnvironment() =
     withContext(Dispatchers.IO) {
       rootFs.ensureInitialized()
-      if (dao.countProfiles() == 0) {
-        val builtIns =
-          listOf(
-            Triple(
-              "hello_x86_64.elf",
-              "/usr/bin/hello_x86_64.elf",
-              "Static Linux x86-64 ELF64 binary invoking sys_write, sys_getpid, and sys_exit.",
-            ),
-            Triple(
-              "fib_x86_64.elf",
-              "/usr/bin/fib_x86_64.elf",
-              "Real x86-64 machine-code Fibonacci generator with integer-to-ASCII division loop.",
-            ),
-            Triple(
-              "sysinfo_arm64.elf",
-              "/usr/bin/sysinfo_arm64.elf",
-              "Static AArch64 ELF64 binary calling sys_uname and printing Linux kernel metadata.",
-            ),
-            Triple(
-              "heap_arm64.elf",
-              "/usr/bin/heap_arm64.elf",
-              "Static AArch64 ELF64 probing dynamic virtual heap allocation via sys_brk.",
-            ),
-            Triple(
-              "sys_check.sh",
-              "/home/user/sys_check.sh",
-              "POSIX shell probe querying Android's Linux kernel, user ID, and WINEPREFIX paths.",
-            ),
-            Triple(
-              "env_dump.sh",
-              "/home/user/env_dump.sh",
-              "Lists active POSIX runtime environment variables inside the isolated workspace.",
-            ),
-          )
-        for ((name, vPath, desc) in builtIns) {
+      val builtIns =
+        listOf(
+          Triple(
+            "x11_canvas_x86_64.elf",
+            "/usr/bin/x11_canvas_x86_64.elf",
+            "Graphical x86-64 ELF64 app opening /dev/fb0 to render an X11 compositor window.",
+          ),
+          Triple(
+            "x11_meter_arm64.elf",
+            "/usr/bin/x11_meter_arm64.elf",
+            "Graphical AArch64 ELF64 telemetry bar visualizer drawing directly to /dev/fb0.",
+          ),
+          Triple(
+            "hello_x86_64.elf",
+            "/usr/bin/hello_x86_64.elf",
+            "Static Linux x86-64 ELF64 binary invoking sys_write, sys_getpid, and sys_exit.",
+          ),
+          Triple(
+            "fib_x86_64.elf",
+            "/usr/bin/fib_x86_64.elf",
+            "Real x86-64 machine-code Fibonacci generator with integer-to-ASCII division loop.",
+          ),
+          Triple(
+            "sysinfo_arm64.elf",
+            "/usr/bin/sysinfo_arm64.elf",
+            "Static AArch64 ELF64 binary calling sys_uname and printing Linux kernel metadata.",
+          ),
+          Triple(
+            "heap_arm64.elf",
+            "/usr/bin/heap_arm64.elf",
+            "Static AArch64 ELF64 probing dynamic virtual heap allocation via sys_brk.",
+          ),
+          Triple(
+            "sys_check.sh",
+            "/home/user/sys_check.sh",
+            "POSIX shell probe querying Android's Linux kernel, user ID, and WINEPREFIX paths.",
+          ),
+          Triple(
+            "env_dump.sh",
+            "/home/user/env_dump.sh",
+            "Lists active POSIX runtime environment variables inside the isolated workspace.",
+          ),
+        )
+      val existingNames = dao.getProfileNames().toSet()
+      for ((name, vPath, desc) in builtIns) {
+        if (name !in existingNames) {
           val bytes = rootFs.readFileBytes(vPath)
           val info = BinaryInspector.inspect(name, bytes)
           dao.insertProfile(
@@ -94,6 +105,8 @@ class LinExecRepository(
             )
           )
         }
+      }
+      if (dao.countProfiles() <= builtIns.size) {
         dao.upsertWineSettings(WineSettingsEntity())
       }
     }

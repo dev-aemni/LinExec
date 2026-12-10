@@ -1,9 +1,8 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,13 +25,11 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.RootFsEntry
 import com.example.runtime.binary.BinaryInspection
 import com.example.ui.theme.MonoTerminalStyle
+import com.example.ui.theme.NeuSurface
 
 private val quickDirs = listOf("/", "/usr/bin", "/home/user", "/etc", "/wine_prefix")
 
@@ -115,11 +113,7 @@ fun RootFsScreen(
               onRun = { onRunVirtualFile(previewPath) },
             )
           } else {
-            Card(
-              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-              modifier = Modifier.fillMaxSize(),
-            ) {
+            NeuSurface(cornerRadius = 12.dp, isInset = true, modifier = Modifier.fillMaxSize()) {
               Column(
                 modifier = Modifier.fillMaxSize().padding(24.dp),
                 verticalArrangement = Arrangement.Center,
@@ -223,30 +217,31 @@ private fun RootFsListPane(
 
     LazyColumn(
       contentPadding = PaddingValues(16.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
       modifier = Modifier.fillMaxSize(),
     ) {
       items(entries, key = { it.virtualPath }) { entry ->
-        Card(
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-          modifier =
-            Modifier.fillMaxWidth()
-              .clickable { onOpenEntry(entry) }
-              .testTag("rootfs_entry_${entry.name}"),
+        NeuSurface(
+          cornerRadius = 12.dp,
+          onClick = { onOpenEntry(entry) },
+          modifier = Modifier.fillMaxWidth().testTag("rootfs_entry_${entry.name}"),
         ) {
           Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
           ) {
-            Icon(
-              imageVector = if (entry.isDirectory) Icons.Default.Folder else Icons.Default.Description,
-              contentDescription = if (entry.isDirectory) "Directory" else "File",
-              tint =
-                if (entry.isDirectory) MaterialTheme.colorScheme.secondary
-                else MaterialTheme.colorScheme.primary,
-            )
+            NeuSurface(cornerRadius = 8.dp, isInset = true, modifier = Modifier.padding(2.dp)) {
+              Box(modifier = Modifier.padding(8.dp), contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = if (entry.isDirectory) Icons.Default.Folder else Icons.Default.Description,
+                  contentDescription = if (entry.isDirectory) "Directory" else "File",
+                  tint =
+                    if (entry.isDirectory) MaterialTheme.colorScheme.secondary
+                    else MaterialTheme.colorScheme.primary,
+                )
+              }
+            }
             Column(modifier = Modifier.weight(1f)) {
               Text(
                 text = entry.name,
@@ -318,18 +313,14 @@ private fun FilePreviewPane(
           onClick = onRun,
           modifier = Modifier.minimumInteractiveComponentSize().testTag("run_preview_file_button"),
         ) {
-          Icon(Icons.Default.PlayArrow, contentDescription = null)
+          Icon(Icons.Default.DesktopWindows, contentDescription = null)
           Spacer(Modifier.width(4.dp))
-          Text("Run")
+          Text("Launch X11")
         }
       }
     }
 
-    Card(
-      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-      modifier = Modifier.weight(1f).fillMaxWidth(),
-    ) {
+    NeuSurface(cornerRadius = 12.dp, isInset = true, modifier = Modifier.weight(1f).fillMaxWidth()) {
       Text(
         text = content,
         style = MonoTerminalStyle,
@@ -347,7 +338,7 @@ private fun NewScriptDialog(
   var name by remember { mutableStateOf("custom_tool.sh") }
   var body by
     remember {
-      mutableStateOf("#!/system/bin/sh\necho \"Running custom POSIX script inside LinExec!\"\nuname -a\n")
+      mutableStateOf("#!/system/bin/sh\necho \"Running custom POSIX script inside LinExec X11!\"\nuname -a\n")
     }
 
   AlertDialog(

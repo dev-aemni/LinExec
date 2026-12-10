@@ -1,5 +1,6 @@
 package com.example.runtime.vm
 
+import androidx.compose.ui.graphics.ImageBitmap
 import com.example.runtime.binary.CpuArchitecture
 import java.io.File
 import java.nio.ByteBuffer
@@ -14,6 +15,8 @@ data class VmExecutionResult(
   val syscallTrace: List<SyscallTraceEvent>,
   val architecture: CpuArchitecture,
   val terminatedByFault: Boolean = false,
+  val wroteToFramebuffer: Boolean = false,
+  val framebufferBitmap: ImageBitmap? = null,
 )
 
 class UserspaceElfVm {
@@ -504,6 +507,8 @@ class UserspaceElfVm {
       syscallTrace = sys.syscallTrace,
       architecture = CpuArchitecture.X86_64,
       terminatedByFault = faultMsg != null,
+      wroteToFramebuffer = sys.wroteToFramebuffer,
+      framebufferBitmap = if (sys.wroteToFramebuffer) sys.framebuffer.toImageBitmap() else null,
     )
   }
 
@@ -665,6 +670,13 @@ class UserspaceElfVm {
           if (rt != 31) x[rt] = mem.readLongLE(x[rn] + imm12)
           pc = nextPc
         }
+        (u and 0xFFC00000u) == 0xB9000000u -> { // STR Wt, [Xn, #imm12*4]
+          val rt = (u and 0x1Fu).toInt()
+          val rn = ((u shr 5) and 0x1Fu).toInt()
+          val imm12 = ((u shr 10) and 0xFFFu).toLong() * 4L
+          mem.writeIntLE(x[rn] + imm12, if (rt == 31) 0 else x[rt].toInt())
+          pc = nextPc
+        }
         (u and 0xFFC00000u) == 0x39000000u -> { // STRB Wt, [Xn, #imm12]
           val rt = (u and 0x1Fu).toInt()
           val rn = ((u shr 5) and 0x1Fu).toInt()
@@ -735,6 +747,8 @@ class UserspaceElfVm {
       syscallTrace = sys.syscallTrace,
       architecture = CpuArchitecture.AARCH64,
       terminatedByFault = faultMsg != null,
+      wroteToFramebuffer = sys.wroteToFramebuffer,
+      framebufferBitmap = if (sys.wroteToFramebuffer) sys.framebuffer.toImageBitmap() else null,
     )
   }
 }

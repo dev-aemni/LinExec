@@ -91,6 +91,8 @@ class RootFsManager(context: Context) {
     writeBytesIfMissing("usr/bin/fib_x86_64.elf", SampleElfBuilder.buildFibonacciX86_64())
     writeBytesIfMissing("usr/bin/sysinfo_arm64.elf", SampleElfBuilder.buildSysInfoArm64())
     writeBytesIfMissing("usr/bin/heap_arm64.elf", SampleElfBuilder.buildHeapProbeArm64())
+    writeBytesIfMissing("usr/bin/x11_canvas_x86_64.elf", SampleElfBuilder.buildX11CanvasX86_64())
+    writeBytesIfMissing("usr/bin/x11_meter_arm64.elf", SampleElfBuilder.buildX11MeterArm64())
   }
 
   fun listDirectory(virtualPath: String): List<RootFsEntry> {

@@ -1,5 +1,6 @@
 package com.example.runtime.compat
 
+import androidx.compose.ui.graphics.ImageBitmap
 import com.example.runtime.binary.BinaryInspection
 import com.example.runtime.binary.BinaryKind
 import com.example.runtime.binary.CpuArchitecture
@@ -33,6 +34,8 @@ data class UnifiedExecutionResult(
   val durationMs: Long,
   val instructionsExecuted: Long = 0L,
   val syscallTrace: List<SyscallTraceEvent> = emptyList(),
+  val wroteToFramebuffer: Boolean = false,
+  val framebufferBitmap: ImageBitmap? = null,
 )
 
 data class CompatibilityModuleStatus(
@@ -139,6 +142,8 @@ class CompatibilityRuntimeManager(
           durationMs = vmResult.durationMs,
           instructionsExecuted = vmResult.instructionsExecuted,
           syscallTrace = vmResult.syscallTrace,
+          wroteToFramebuffer = vmResult.wroteToFramebuffer,
+          framebufferBitmap = vmResult.framebufferBitmap,
         )
       }
       BinaryKind.SHELL_SCRIPT -> {

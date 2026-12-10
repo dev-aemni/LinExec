@@ -101,4 +101,30 @@ class LinExecRuntimeTest {
     assertEquals("Windows CUI (Console)", info.peSubsystem)
     assertEquals("Wine Bridge (Modular)", info.recommendedBackend)
   }
+
+  @Test
+  fun executesGraphicalX11CanvasX86_64ElfIntoFramebuffer() {
+    val rootFs = Files.createTempDirectory("linexec_test_fb_x86").toFile()
+    val elf = SampleElfBuilder.buildX11CanvasX86_64()
+    val result = UserspaceElfVm().execute(elf, rootFs)
+
+    assertFalse("VM faulted: ${result.stderr}", result.terminatedByFault)
+    assertEquals(0, result.exitCode)
+    assertTrue(result.wroteToFramebuffer)
+    assertTrue(result.syscallTrace.any { it.name == "openat" && it.argsSummary.contains("/dev/fb0") })
+    assertTrue(result.syscallTrace.any { it.name == "ioctl" && it.argsSummary.contains("FB_FILL_RECT") })
+  }
+
+  @Test
+  fun executesGraphicalX11MeterArm64ElfIntoFramebuffer() {
+    val rootFs = Files.createTempDirectory("linexec_test_fb_arm").toFile()
+    val elf = SampleElfBuilder.buildX11MeterArm64()
+    val result = UserspaceElfVm().execute(elf, rootFs)
+
+    assertFalse("VM faulted: ${result.stderr}", result.terminatedByFault)
+    assertEquals(0, result.exitCode)
+    assertTrue(result.wroteToFramebuffer)
+    assertTrue(result.syscallTrace.any { it.name == "openat" && it.argsSummary.contains("/dev/fb0") })
+    assertTrue(result.syscallTrace.any { it.name == "ioctl" && it.argsSummary.contains("FB_FILL_RECT") })
+  }
 }

@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -20,8 +19,6 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Window
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +40,7 @@ import com.example.runtime.compat.CompatibilityModuleStatus
 import com.example.runtime.compat.WinePrefixConfig
 import com.example.ui.theme.LocalLinExecColors
 import com.example.ui.theme.MonoTerminalStyle
+import com.example.ui.theme.NeuSurface
 
 private val winVersions = listOf("Windows 11", "Windows 10", "Windows 7")
 private val wineArches = listOf("win64", "win32")
@@ -61,13 +59,13 @@ fun ModulesScreen(
   LazyColumn(
     modifier = modifier.fillMaxSize(),
     contentPadding = PaddingValues(16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
+    verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
       Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Compatibility Architecture", style = MaterialTheme.typography.titleLarge)
         Text(
-          text = "Modular execution backends enabling Linux ELF binaries now and Wine Win32/Win64 .exe support.",
+          text = "Modular X11 framebuffer, ELF64 syscall translation, and Winlator-style Wine bridge.",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -79,12 +77,12 @@ fun ModulesScreen(
       val badgeBg = if (mod.isActive) semantic.hostBadgeBg else semantic.wineBadgeBg
       val badgeFg = if (mod.isActive) semantic.hostBadgeText else semantic.wineBadgeText
 
-      Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      NeuSurface(
+        cornerRadius = 12.dp,
+        accentColor = badgeFg,
         modifier = Modifier.fillMaxWidth().testTag("module_card_${mod.id}"),
       ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -109,7 +107,7 @@ fun ModulesScreen(
                 )
               }
             }
-            Surface(color = badgeBg, shape = RoundedCornerShape(6.dp)) {
+            Surface(color = badgeBg, shape = RoundedCornerShape(8.dp)) {
               Text(
                 text = mod.stateLabel,
                 style = MaterialTheme.typography.labelSmall,
@@ -127,14 +125,14 @@ fun ModulesScreen(
           ) {
             mod.supportedFormats.forEach { tag ->
               Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(6.dp),
+                color = semantic.neuInset,
+                shape = RoundedCornerShape(8.dp),
               ) {
                 Text(
                   text = tag,
                   style = MonoTerminalStyle,
                   color = MaterialTheme.colorScheme.secondary,
-                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 )
               }
             }
@@ -144,19 +142,20 @@ fun ModulesScreen(
     }
 
     item {
-      Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f)),
+      NeuSurface(
+        cornerRadius = 12.dp,
+        isSelected = true,
+        accentColor = MaterialTheme.colorScheme.primary,
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
           Text(
             text = "Wine Prefix & Box64 Configuration",
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.tertiary,
+            color = MaterialTheme.colorScheme.onSurface,
           )
           Text(
-            text = "Configure WINEPREFIX parameters and DLL overrides used by the pluggable WineExecutionProvider for .exe binaries.",
+            text = "Configure WINEPREFIX parameters and DLL overrides used by the pluggable WineExecutionProvider for .exe binaries inside X11.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )

@@ -1,6 +1,7 @@
 package com.example.runtime.vm
 
 import com.example.runtime.binary.CpuArchitecture
+import com.example.runtime.x11.VirtualFramebuffer
 import java.io.File
 
 data class SyscallTraceEvent(
@@ -17,11 +18,14 @@ class LinuxSyscallBridge(
   private val rootFsDir: File,
   private val virtualCwd: String = "/home/user",
   private val stdinText: String = "",
+  val framebuffer: VirtualFramebuffer = VirtualFramebuffer(),
 ) {
   private val stdoutBuilder = StringBuilder()
   private val stderrBuilder = StringBuilder()
   private val traces = mutableListOf<SyscallTraceEvent>()
   private val openFds = mutableMapOf<Int, Pair<File, Int>>() // fd -> (File, offset)
+  private var fbFd: Int? = null
+  private var hasFramebufferOutput: Boolean = false
   private var nextFd = 3
   private var stdinOffset = 0
   private var seqCounter = 0
@@ -40,6 +44,9 @@ class LinuxSyscallBridge(
 
   val syscallTrace: List<SyscallTraceEvent>
     get() = traces.toList()
+
+  val wroteToFramebuffer: Boolean
+    get() = hasFramebufferOutput
 
   fun handleSyscall(
     sysNum: Long,
@@ -79,6 +86,7 @@ class LinuxSyscallBridge(
       1L -> sysWrite(a0.toInt(), a1, a2.toInt())
       3L -> sysClose(a0.toInt())
       12L -> sysBrk(a0)
+      16L -> sysIoctl(a0.toInt(), a1, a2)
       39L -> Triple("getpid", 1042L, "")
       60L -> sysExit(a0.toInt(), "exit")
       63L -> sysUname(a0, "x86_64")
@@ -100,6 +108,7 @@ class LinuxSyscallBridge(
   ): Triple<String, Long, String> =
     when (num) {
       17L -> sysGetcwd(a0, a1.toInt())
+      29L -> sysIoctl(a0.toInt(), a1, a2)
       56L -> sysOpenAt(a0.toInt(), a1, a2.toInt())
       57L -> sysClose(a0.toInt())
       63L -> sysRead(a0.toInt(), a1, a2.toInt())
@@ -116,8 +125,13 @@ class LinuxSyscallBridge(
     }
 
   private fun sysWrite(fd: Int, bufAddr: Long, count: Int): Triple<String, Long, String> {
-    val safeCount = count.coerceIn(0, 65536)
+    val safeCount = count.coerceIn(0, 524288)
     val data = memory.readBytes(bufAddr, safeCount)
+    if (fbFd != null && fd == fbFd) {
+      val written = framebuffer.writeArgbBytes(data)
+      hasFramebufferOutput = true
+      return Triple("write", written.toLong(), "fd=$fd (/dev/fb0), bytes=$written")
+    }
     val text = data.toString(Charsets.UTF_8)
     return when (fd) {
       1 -> {
@@ -138,6 +152,34 @@ class LinuxSyscallBridge(
         }
       }
     }
+  }
+
+  private fun sysIoctl(fd: Int, request: Long, argPtr: Long): Triple<String, Long, String> {
+    if (fbFd != null && fd == fbFd) {
+      // FBIOGET_VSCREENINFO (0x4600): write xres, yres, bits_per_pixel
+      if (request == 0x4600L) {
+        memory.writeIntLE(argPtr + 0, framebuffer.width)
+        memory.writeIntLE(argPtr + 4, framebuffer.height)
+        memory.writeIntLE(argPtr + 24, 32)
+        return Triple("ioctl", 0L, "fd=$fd, FBIOGET_VSCREENINFO(${framebuffer.width}x${framebuffer.height})")
+      }
+      // Custom draw-rect fast ioctl (0x46F0): struct { int x, y, w, h, argb }
+      if (request == 0x46F0L) {
+        val rx = memory.readIntLE(argPtr + 0)
+        val ry = memory.readIntLE(argPtr + 4)
+        val rw = memory.readIntLE(argPtr + 8)
+        val rh = memory.readIntLE(argPtr + 12)
+        val argb = memory.readIntLE(argPtr + 16)
+        for (py in ry until (ry + rh)) {
+          for (px in rx until (rx + rw)) {
+            framebuffer.setPixel(px, py, argb)
+          }
+        }
+        hasFramebufferOutput = true
+        return Triple("ioctl", 0L, "fd=$fd, FB_FILL_RECT($rx,$ry,${rw}x${rh})")
+      }
+    }
+    return Triple("ioctl", -25L, "fd=$fd, req=0x${request.toString(16)}")
   }
 
   private fun sysRead(fd: Int, bufAddr: Long, count: Int): Triple<String, Long, String> {
@@ -166,6 +208,12 @@ class LinuxSyscallBridge(
 
   private fun sysOpenAt(dirfd: Int, pathAddr: Long, flags: Int): Triple<String, Long, String> {
     val rawPath = memory.readCString(pathAddr)
+    if (rawPath == "/dev/fb0") {
+      val fd = nextFd++
+      fbFd = fd
+      framebuffer.seek(0)
+      return Triple("openat", fd.toLong(), "path=\"/dev/fb0\"")
+    }
     val cleanRel = rawPath.trimStart('/')
     val hostFile = File(rootFsDir, cleanRel)
     val isCreate = (flags and 0x40) != 0
@@ -182,6 +230,10 @@ class LinuxSyscallBridge(
   }
 
   private fun sysClose(fd: Int): Triple<String, Long, String> {
+    if (fbFd == fd) {
+      fbFd = null
+      return Triple("close", 0L, "fd=$fd (/dev/fb0)")
+    }
     return if (openFds.remove(fd) != null) {
       Triple("close", 0L, "fd=$fd")
     } else {
