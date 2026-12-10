@@ -1,0 +1,215 @@
+package com.example
+
+import android.net.Uri
+import android.os.Bundle
+import android.provider.OpenableColumns
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.AppTab
+import com.example.ui.LinExecViewModel
+import com.example.ui.screens.ConsoleScreen
+import com.example.ui.screens.LaunchpadScreen
+import com.example.ui.screens.ModulesScreen
+import com.example.ui.screens.RootFsScreen
+import com.example.ui.theme.LinExecTheme
+
+class MainActivity : ComponentActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    enableEdgeToEdge()
+    setContent {
+      LinExecTheme(darkTheme = true) {
+        LinExecApp()
+      }
+    }
+  }
+}
+
+@Composable
+fun LinExecApp(viewModel: LinExecViewModel = viewModel()) {
+  val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  val profiles by viewModel.profiles.collectAsStateWithLifecycle()
+  val wineConfig by viewModel.wineConfig.collectAsStateWithLifecycle()
+  val modules by viewModel.modules.collectAsStateWithLifecycle()
+  val snackbarHostState = remember { SnackbarHostState() }
+  val context = LocalContext.current
+
+  LaunchedEffect(uiState.statusBannerMessage) {
+    val msg = uiState.statusBannerMessage
+    if (msg != null) {
+      snackbarHostState.showSnackbar(msg)
+      viewModel.clearStatusMessage()
+    }
+  }
+
+  val importLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+      if (uri != null) {
+        val fileName = resolveDisplayName(context, uri)
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        if (bytes != null) {
+          viewModel.importExternalBinary(fileName, bytes)
+        }
+      }
+    }
+
+  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val useNavRail = maxWidth >= 600.dp
+
+    Scaffold(
+      modifier = Modifier.fillMaxSize(),
+      contentWindowInsets = WindowInsets.safeDrawing,
+      snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+      bottomBar = {
+        if (!useNavRail) {
+          NavigationBar {
+            AppTab.entries.forEach { tab ->
+              val selected = uiState.activeTab == tab
+              NavigationBarItem(
+                selected = selected,
+                onClick = { viewModel.selectTab(tab) },
+                icon = {
+                  Icon(
+                    imageVector = tabIcon(tab, selected),
+                    contentDescription = tab.label,
+                  )
+                },
+                label = { Text(tab.label) },
+                modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}"),
+              )
+            }
+          }
+        }
+      },
+    ) { innerPadding ->
+      Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+        if (useNavRail) {
+          NavigationRail {
+            AppTab.entries.forEach { tab ->
+              val selected = uiState.activeTab == tab
+              NavigationRailItem(
+                selected = selected,
+                onClick = { viewModel.selectTab(tab) },
+                icon = {
+                  Icon(
+                    imageVector = tabIcon(tab, selected),
+                    contentDescription = tab.label,
+                  )
+                },
+                label = { Text(tab.label) },
+                modifier = Modifier.testTag("nav_rail_${tab.name.lowercase()}"),
+              )
+            }
+          }
+        }
+
+        Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+          when (uiState.activeTab) {
+            AppTab.LAUNCHPAD ->
+              LaunchpadScreen(
+                profiles = profiles,
+                selectedProfile = uiState.selectedProfile,
+                selectedInspection = uiState.selectedInspection,
+                hostAbi = uiState.hostAbi,
+                hostKernelRelease = uiState.hostKernelRelease,
+                isRunning = uiState.isRunning,
+                onImportClick = { importLauncher.launch(arrayOf("*/*")) },
+                onSelectProfile = viewModel::selectProfile,
+                onRunProfile = { viewModel.runProfile(it, switchToConsole = true) },
+                onSaveConfig = viewModel::updateProfileArgsAndEnv,
+                onDeleteProfile = viewModel::deleteProfile,
+              )
+            AppTab.CONSOLE ->
+              ConsoleScreen(
+                blocks = uiState.consoleBlocks,
+                commandInput = uiState.commandInput,
+                straceEnabled = uiState.straceEnabled,
+                isRunning = uiState.isRunning,
+                onCommandInputChange = viewModel::onCommandInputChange,
+                onExecuteCommand = viewModel::runShellCommand,
+                onToggleStrace = viewModel::toggleStrace,
+                onClearConsole = viewModel::clearConsole,
+              )
+            AppTab.ROOTFS ->
+              RootFsScreen(
+                currentPath = uiState.currentRootFsPath,
+                entries = uiState.rootFsEntries,
+                previewPath = uiState.previewFilePath,
+                previewContent = uiState.previewFileContent,
+                previewInspection = uiState.previewBinaryInspection,
+                onNavigatePath = viewModel::navigateRootFs,
+                onNavigateUp = viewModel::navigateRootFsUp,
+                onOpenEntry = viewModel::openRootFsEntry,
+                onClosePreview = viewModel::closeFilePreview,
+                onCreateScript = viewModel::createScriptOrFile,
+                onDeleteEntry = viewModel::deleteRootFsEntry,
+                onRunVirtualFile = viewModel::runVirtualScriptOrFile,
+              )
+            AppTab.MODULES ->
+              ModulesScreen(
+                modules = modules,
+                wineConfig = wineConfig,
+                onSaveWineConfig = viewModel::saveWineConfig,
+              )
+          }
+        }
+      }
+    }
+  }
+}
+
+private fun tabIcon(tab: AppTab, selected: Boolean) =
+  when (tab) {
+    AppTab.LAUNCHPAD -> if (selected) Icons.Filled.Apps else Icons.Outlined.Apps
+    AppTab.CONSOLE -> if (selected) Icons.Filled.Terminal else Icons.Outlined.Terminal
+    AppTab.ROOTFS -> if (selected) Icons.Filled.Folder else Icons.Outlined.Folder
+    AppTab.MODULES -> if (selected) Icons.Filled.Layers else Icons.Outlined.Layers
+  }
+
+private fun resolveDisplayName(context: android.content.Context, uri: Uri): String {
+  context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+    if (cursor.moveToFirst() && nameIdx >= 0) {
+      return cursor.getString(nameIdx) ?: "imported_binary"
+    }
+  }
+  return uri.lastPathSegment?.substringAfterLast('/') ?: "imported_binary"
+}

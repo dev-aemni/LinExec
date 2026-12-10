@@ -1,0 +1,6 @@
+{
+  "name": "LinExec",
+  "description": "Userspace Linux executable runtime environment on Android with ELF binary inspection, syscall translation, virtual rootfs, and modular Wine compatibility architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
