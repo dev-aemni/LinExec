@@ -139,6 +139,42 @@ class LinExecRepository(
       entity.copy(id = id)
     }
 
+  suspend fun importFolderFiles(folderResult: ImportedFolderResult): List<SoftwareProfileEntity> =
+    withContext(Dispatchers.IO) {
+      val importedExecutables = mutableListOf<SoftwareProfileEntity>()
+      for (item in folderResult.files) {
+        val isSharedLib =
+          item.name.endsWith(".so", ignoreCase = true) || item.name.contains(".so.")
+        if (isSharedLib) continue
+
+        val inspection = BinaryInspector.inspect(item.name, item.bytes)
+        val isRunnable =
+          inspection.kind == com.example.runtime.binary.BinaryKind.ELF64 ||
+            inspection.kind == com.example.runtime.binary.BinaryKind.ELF32 ||
+            inspection.kind == com.example.runtime.binary.BinaryKind.PE32 ||
+            inspection.kind == com.example.runtime.binary.BinaryKind.PE32_PLUS ||
+            inspection.kind == com.example.runtime.binary.BinaryKind.SHELL_SCRIPT
+        if (!isRunnable) continue
+
+        val entity =
+          SoftwareProfileEntity(
+            name = "${folderResult.folderName}/${item.name}",
+            description =
+              "Folder import (${folderResult.sharedLibsCount} .so libs) • " +
+                (inspection.compatibilityNotes.firstOrNull() ?: item.virtualPath),
+            virtualPath = item.virtualPath,
+            formatLabel = inspection.kind.label,
+            archLabel = inspection.architecture.label,
+            backendName = inspection.recommendedBackend,
+            isBuiltIn = false,
+            sizeBytes = item.bytes.size.toLong(),
+          )
+        val id = dao.insertProfile(entity)
+        importedExecutables.add(entity.copy(id = id))
+      }
+      importedExecutables
+    }
+
   suspend fun inspectProfile(profile: SoftwareProfileEntity): BinaryInspection =
     withContext(Dispatchers.IO) {
       val bytes = rootFs.readFileBytes(profile.virtualPath)
@@ -169,15 +205,17 @@ class LinExecRepository(
           }
           .toMap()
 
+      val execDir = rootFs.resolveVirtualFile(profile.virtualPath).parentFile
       val result =
         runtimeManager.executeBinary(
-          name = profile.name,
+          name = profile.name.substringAfterLast('/'),
           bytes = bytes,
           inspection = inspection,
           rootFsDir = rootFs.rootDir,
           wineConfig = wineConfig,
           args = args,
           extraEnv = extraEnv,
+          execDir = execDir,
         )
 
       dao.insertHistory(

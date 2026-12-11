@@ -1,17 +1,21 @@
 package com.example.ui
 
 import android.app.Application
+import android.net.Uri
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.LinExecRepository
 import com.example.data.RootFsEntry
 import com.example.data.RootFsManager
+import com.example.data.SafFolderImporter
 import com.example.data.db.ExecutionHistoryEntity
 import com.example.data.db.LinExecDatabase
 import com.example.data.db.SoftwareProfileEntity
 import com.example.runtime.binary.BinaryInspection
 import com.example.runtime.binary.BinaryKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.runtime.compat.BackendKind
 import com.example.runtime.compat.CompatibilityModuleStatus
 import com.example.runtime.compat.WinePrefixConfig
@@ -212,6 +216,29 @@ class LinExecViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  fun importExternalFolder(treeUri: Uri) {
+    viewModelScope.launch {
+      val (folderResult, executables) =
+        withContext(Dispatchers.IO) {
+          val copied = SafFolderImporter.copyTreeToRootFs(getApplication(), treeUri, rootFs)
+          val profilesAdded = repository.importFolderFiles(copied)
+          copied to profilesAdded
+        }
+      val firstExec = executables.firstOrNull()
+      val firstInspect = firstExec?.let { repository.inspectProfile(it) }
+      _uiState.update {
+        it.copy(
+          selectedProfile = firstExec ?: it.selectedProfile,
+          selectedInspection = firstInspect ?: it.selectedInspection,
+          statusBannerMessage =
+            "Imported '${folderResult.folderName}' (${folderResult.totalFilesCopied} files, " +
+              "${folderResult.sharedLibsCount} .so libs, ${executables.size} executables)",
+        )
+      }
+      refreshRootFs(folderResult.virtualRootPath)
+    }
+  }
+
   fun runProfileInX11(profile: SoftwareProfileEntity) {
     viewModelScope.launch {
       _uiState.update { it.copy(isRunning = true) }
@@ -262,7 +289,10 @@ class LinExecViewModel(application: Application) : AndroidViewModel(application)
           else -> {
             val outputLines =
               buildList {
-                add("$ ./${profile.name} ${profile.arguments}".trim())
+                add("$ ./${profile.name.substringAfterLast('/')} ${profile.arguments}".trim())
+                if (result.loadedLibraries.isNotEmpty()) {
+                  add("ld-linux: linked ${result.loadedLibraries.joinToString(", ")}")
+                }
                 if (result.stdout.isNotBlank()) addAll(result.stdout.trimEnd('\n').lines())
                 if (result.stderr.isNotBlank()) addAll(result.stderr.trimEnd('\n').lines())
                 if (result.syscallTrace.isNotEmpty() && _uiState.value.straceEnabled) {

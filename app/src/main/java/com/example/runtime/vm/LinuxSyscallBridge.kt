@@ -85,6 +85,10 @@ class LinuxSyscallBridge(
       0L -> sysRead(a0.toInt(), a1, a2.toInt())
       1L -> sysWrite(a0.toInt(), a1, a2.toInt())
       3L -> sysClose(a0.toInt())
+      5L -> sysFstat(a0.toInt(), a1)
+      9L -> sysMmap(a0, a1, a2, a3)
+      10L -> Triple("mprotect", 0L, "addr=0x${a0.toString(16)}, len=$a1")
+      11L -> sysMunmap(a0, a1)
       12L -> sysBrk(a0)
       16L -> sysIoctl(a0.toInt(), a1, a2)
       39L -> Triple("getpid", 1042L, "")
@@ -93,9 +97,12 @@ class LinuxSyscallBridge(
       79L -> sysGetcwd(a0, a1.toInt())
       102L -> Triple("getuid", 1000L, "")
       107L -> Triple("geteuid", 1000L, "")
+      158L -> Triple("arch_prctl", 0L, "code=0x${a0.toString(16)}, addr=0x${a1.toString(16)}")
+      218L -> Triple("set_tid_address", 1042L, "tidptr=0x${a0.toString(16)}")
       228L -> sysClockGettime(a0.toInt(), a1)
       231L -> sysExit(a0.toInt(), "exit_group")
       257L -> sysOpenAt(a0.toInt(), a1, a2.toInt())
+      262L -> sysNewfstatat(a0.toInt(), a1, a2)
       else -> Triple("syscall_$num", -38L, "a0=0x${a0.toString(16)}, a1=0x${a1.toString(16)}")
     }
 
@@ -113,14 +120,20 @@ class LinuxSyscallBridge(
       57L -> sysClose(a0.toInt())
       63L -> sysRead(a0.toInt(), a1, a2.toInt())
       64L -> sysWrite(a0.toInt(), a1, a2.toInt())
+      79L -> sysNewfstatat(a0.toInt(), a1, a2)
+      80L -> sysFstat(a0.toInt(), a1)
       93L -> sysExit(a0.toInt(), "exit")
       94L -> sysExit(a0.toInt(), "exit_group")
+      96L -> Triple("set_tid_address", 1042L, "tidptr=0x${a0.toString(16)}")
       113L -> sysClockGettime(a0.toInt(), a1)
       160L -> sysUname(a0, "aarch64")
       172L -> Triple("getpid", 1042L, "")
       174L -> Triple("getuid", 1000L, "")
       175L -> Triple("geteuid", 1000L, "")
       214L -> sysBrk(a0)
+      215L -> sysMunmap(a0, a1)
+      222L -> sysMmap(a0, a1, a2, a3)
+      226L -> Triple("mprotect", 0L, "addr=0x${a0.toString(16)}, len=$a1")
       else -> Triple("syscall_$num", -38L, "x0=0x${a0.toString(16)}, x1=0x${a1.toString(16)}")
     }
 
@@ -259,6 +272,45 @@ class LinuxSyscallBridge(
     }
     memory.writeBytes(bufAddr, bytes)
     return Triple("getcwd", bufAddr, "\"$virtualCwd\"")
+  }
+
+  private fun sysMmap(addrHint: Long, length: Long, prot: Long, flags: Long): Triple<String, Long, String> {
+    val mapped =
+      if (addrHint != 0L && (flags and 0x10L) != 0L) {
+        addrHint
+      } else {
+        memory.allocAnonymous(length)
+      }
+    return Triple("mmap", mapped, "len=$length, prot=0x${prot.toString(16)}")
+  }
+
+  private fun sysMunmap(addr: Long, length: Long): Triple<String, Long, String> {
+    memory.unmapRange(addr, length)
+    return Triple("munmap", 0L, "addr=0x${addr.toString(16)}, len=$length")
+  }
+
+  private fun sysFstat(fd: Int, statBufAddr: Long): Triple<String, Long, String> {
+    if (fd in 0..2) {
+      memory.writeIntLE(statBufAddr + 24, 0x2190) // S_IFCHR
+      return Triple("fstat", 0L, "fd=$fd (tty)")
+    }
+    val entry = openFds[fd] ?: return Triple("fstat", -9L, "fd=$fd (EBADF)")
+    val sz = if (entry.first.exists()) entry.first.length() else 0L
+    memory.writeIntLE(statBufAddr + 24, 0x81ED) // S_IFREG | 0755
+    memory.writeLongLE(statBufAddr + 48, sz)
+    return Triple("fstat", 0L, "fd=$fd, size=$sz")
+  }
+
+  private fun sysNewfstatat(dirfd: Int, pathAddr: Long, statBufAddr: Long): Triple<String, Long, String> {
+    val rawPath = memory.readCString(pathAddr)
+    val hostFile = File(rootFsDir, rawPath.trimStart('/'))
+    if (!hostFile.exists()) {
+      return Triple("newfstatat", -2L, "path=\"$rawPath\" (ENOENT)")
+    }
+    val mode = if (hostFile.isDirectory) 0x41ED else 0x81ED
+    memory.writeIntLE(statBufAddr + 24, mode)
+    memory.writeLongLE(statBufAddr + 48, hostFile.length())
+    return Triple("newfstatat", 0L, "dirfd=$dirfd, path=\"$rawPath\"")
   }
 
   private fun sysBrk(addr: Long): Triple<String, Long, String> {

@@ -36,6 +36,7 @@ data class UnifiedExecutionResult(
   val syscallTrace: List<SyscallTraceEvent> = emptyList(),
   val wroteToFramebuffer: Boolean = false,
   val framebufferBitmap: ImageBitmap? = null,
+  val loadedLibraries: List<String> = emptyList(),
 )
 
 data class CompatibilityModuleStatus(
@@ -129,10 +130,18 @@ class CompatibilityRuntimeManager(
     wineConfig: WinePrefixConfig,
     args: List<String> = emptyList(),
     extraEnv: Map<String, String> = emptyMap(),
+    execDir: File? = null,
   ): UnifiedExecutionResult {
     return when (inspection.kind) {
       BinaryKind.ELF64, BinaryKind.ELF32 -> {
-        val vmResult = elfVm.execute(bytes, rootFsDir, args)
+        val vmResult =
+          elfVm.execute(
+            elfBytes = bytes,
+            rootFsDir = rootFsDir,
+            args = args,
+            execDir = execDir,
+            executableName = name,
+          )
         UnifiedExecutionResult(
           executableName = name,
           backend = BackendKind.USERSPACE_ELF_VM,
@@ -144,6 +153,7 @@ class CompatibilityRuntimeManager(
           syscallTrace = vmResult.syscallTrace,
           wroteToFramebuffer = vmResult.wroteToFramebuffer,
           framebufferBitmap = vmResult.framebufferBitmap,
+          loadedLibraries = vmResult.loadedLibraries,
         )
       }
       BinaryKind.SHELL_SCRIPT -> {

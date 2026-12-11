@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
@@ -79,6 +80,7 @@ fun LaunchpadScreen(
   hostKernelRelease: String,
   isRunning: Boolean,
   onImportClick: () -> Unit,
+  onImportFolderClick: () -> Unit,
   onOpenX11Desktop: () -> Unit,
   onOpenContainer: (X11WindowKind) -> Unit,
   onCycleResolution: () -> Unit,
@@ -115,6 +117,7 @@ fun LaunchpadScreen(
           hostAbi = hostAbi,
           hostKernelRelease = hostKernelRelease,
           onImportClick = onImportClick,
+          onImportFolderClick = onImportFolderClick,
           onOpenX11Desktop = onOpenX11Desktop,
           onOpenContainer = onOpenContainer,
           onCycleResolution = onCycleResolution,
@@ -168,6 +171,7 @@ fun LaunchpadScreen(
           hostAbi = hostAbi,
           hostKernelRelease = hostKernelRelease,
           onImportClick = onImportClick,
+          onImportFolderClick = onImportFolderClick,
           onOpenX11Desktop = onOpenX11Desktop,
           onOpenContainer = onOpenContainer,
           onCycleResolution = onCycleResolution,
@@ -191,6 +195,7 @@ private fun WorkstationLauncherPane(
   hostAbi: String,
   hostKernelRelease: String,
   onImportClick: () -> Unit,
+  onImportFolderClick: () -> Unit,
   onOpenX11Desktop: () -> Unit,
   onOpenContainer: (X11WindowKind) -> Unit,
   onCycleResolution: () -> Unit,
@@ -208,6 +213,7 @@ private fun WorkstationLauncherPane(
         hostAbi = hostAbi,
         hostKernelRelease = hostKernelRelease,
         onImportClick = onImportClick,
+        onImportFolderClick = onImportFolderClick,
         onOpenX11Desktop = onOpenX11Desktop,
       )
     }
@@ -327,12 +333,13 @@ private fun WorkstationHeader(
   hostAbi: String,
   hostKernelRelease: String,
   onImportClick: () -> Unit,
+  onImportFolderClick: () -> Unit,
   onOpenX11Desktop: () -> Unit,
 ) {
   NeuSurface(cornerRadius = 14.dp, modifier = Modifier.fillMaxWidth()) {
     Column(
       modifier = Modifier.padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -359,18 +366,19 @@ private fun WorkstationHeader(
         color = MaterialTheme.colorScheme.primary,
       )
 
+      Button(
+        onClick = onOpenX11Desktop,
+        modifier =
+          Modifier.fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .testTag("open_x11_desktop_button"),
+      ) {
+        Icon(Icons.Default.DesktopWindows, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Open X11 Display")
+      }
+
       Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-        Button(
-          onClick = onOpenX11Desktop,
-          modifier =
-            Modifier.weight(1f)
-              .minimumInteractiveComponentSize()
-              .testTag("open_x11_desktop_button"),
-        ) {
-          Icon(Icons.Default.DesktopWindows, contentDescription = null, modifier = Modifier.size(16.dp))
-          Spacer(Modifier.width(6.dp))
-          Text("X11 Display")
-        }
         OutlinedButton(
           onClick = onImportClick,
           modifier =
@@ -380,7 +388,18 @@ private fun WorkstationHeader(
         ) {
           Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(Modifier.width(6.dp))
-          Text("Import Binary")
+          Text("Import File")
+        }
+        OutlinedButton(
+          onClick = onImportFolderClick,
+          modifier =
+            Modifier.weight(1f)
+              .minimumInteractiveComponentSize()
+              .testTag("import_folder_button"),
+        ) {
+          Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(Modifier.width(6.dp))
+          Text("Import Folder")
         }
       }
     }

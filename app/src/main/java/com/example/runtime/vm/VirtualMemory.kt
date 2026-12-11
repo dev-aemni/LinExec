@@ -10,6 +10,8 @@ class VirtualMemory {
   var programBreak: Long = 0x0060_0000L
     private set
 
+  private var nextMmapAddress: Long = 0x0000_7000_0000_0000L
+
   fun initProgramBreak(minBreak: Long) {
     val aligned = ((minBreak + pageSize - 1) / pageSize) * pageSize
     if (aligned > programBreak) {
@@ -23,6 +25,25 @@ class VirtualMemory {
       programBreak = newBreak
     }
     return programBreak
+  }
+
+  fun allocAnonymous(sizeBytes: Long): Long {
+    val safeSize = sizeBytes.coerceIn(pageSize, 64L * 1024L * 1024L)
+    val alignedSize = ((safeSize + pageSize - 1) / pageSize) * pageSize
+    val addr = nextMmapAddress
+    nextMmapAddress += alignedSize + pageSize
+    return addr
+  }
+
+  fun unmapRange(addr: Long, sizeBytes: Long) {
+    if (sizeBytes <= 0L) return
+    val startPage = Math.floorDiv(addr, pageSize) * pageSize
+    val endAddr = addr + sizeBytes
+    var cur = startPage
+    while (cur < endAddr) {
+      pages.remove(cur)
+      cur += pageSize
+    }
   }
 
   fun mapSegment(vaddr: Long, data: ByteArray, memorySize: Long) {

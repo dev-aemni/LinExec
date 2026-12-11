@@ -17,6 +17,7 @@ data class VmExecutionResult(
   val terminatedByFault: Boolean = false,
   val wroteToFramebuffer: Boolean = false,
   val framebufferBitmap: ImageBitmap? = null,
+  val loadedLibraries: List<String> = emptyList(),
 )
 
 class UserspaceElfVm {
@@ -31,6 +32,8 @@ class UserspaceElfVm {
     rootFsDir: File,
     args: List<String> = emptyList(),
     stdinText: String = "",
+    execDir: File? = null,
+    executableName: String = "linexec-proc",
   ): VmExecutionResult {
     val startMs = System.currentTimeMillis()
     if (elfBytes.size < 64 ||
@@ -86,55 +89,48 @@ class UserspaceElfVm {
         }
       }
 
-    val entryPoint = buf.getLong(24)
-    val phOff = buf.getLong(32)
-    val phEntSize = buf.getShort(54).toInt() and 0xFFFF
-    val phNum = buf.getShort(56).toInt() and 0xFFFF
-
     val memory = VirtualMemory()
-    var maxMappedEnd = 0x400000L
+    val linkResult =
+      UserspaceDynamicLinker.linkAndMap(
+        mainName = executableName,
+        mainBytes = elfBytes,
+        arch = arch,
+        memory = memory,
+        rootFsDir = rootFsDir,
+        execDir = execDir,
+      )
 
-    for (i in 0 until phNum) {
-      val base = (phOff + i.toLong() * phEntSize).toInt()
-      if (base < 0 || base + phEntSize > elfBytes.size) break
-      val pType = buf.getInt(base)
-      if (pType == 1) { // PT_LOAD
-        val pOffset = buf.getLong(base + 8)
-        val pVaddr = buf.getLong(base + 16)
-        val pFileSz = buf.getLong(base + 32)
-        val pMemSz = buf.getLong(base + 40)
-        val endOffset = minOf(elfBytes.size, (pOffset + pFileSz).toInt())
-        val segBytes =
-          if (pOffset >= 0 && pOffset.toInt() <= endOffset) {
-            elfBytes.copyOfRange(pOffset.toInt(), endOffset)
-          } else {
-            ByteArray(0)
-          }
-        memory.mapSegment(pVaddr, segBytes, pMemSz)
-        maxMappedEnd = maxOf(maxMappedEnd, pVaddr + pMemSz)
-      } else if (pType == 3) { // PT_INTERP
-        return VmExecutionResult(
-          exitCode = 126,
-          stdout = "",
-          stderr =
-            "ld-linux: dynamically linked ELF requires external interpreter/glibc libraries in /usr/lib.\n" +
-              "Run a static ELF64 binary or inspect PT_INTERP / DT_NEEDED dependencies in Binary Inspector.\n",
-          instructionsExecuted = 0,
-          durationMs = System.currentTimeMillis() - startMs,
-          syscallTrace = emptyList(),
-          architecture = arch,
-          terminatedByFault = true,
-        )
+    val linkedSuccess =
+      when (linkResult) {
+        is DynamicLinkResult.MissingDependencies -> {
+          val missingList = linkResult.missingLibs.joinToString(", ")
+          val searched = linkResult.searchedPaths.joinToString(", ")
+          val interpLine = linkResult.interpreter?.let { "Interpreter : $it\n" } ?: ""
+          return VmExecutionResult(
+            exitCode = 127,
+            stdout = "",
+            stderr =
+              "ld-linux: missing shared libraries for '$executableName': $missingList\n" +
+                interpLine +
+                "Searched    : $searched\n" +
+                "Tip         : Use 'Import Folder' to import the application directory containing its .so libraries.\n",
+            instructionsExecuted = 0,
+            durationMs = System.currentTimeMillis() - startMs,
+            syscallTrace = emptyList(),
+            architecture = arch,
+            terminatedByFault = true,
+          )
+        }
+        is DynamicLinkResult.Success -> linkResult
       }
-    }
 
-    memory.initProgramBreak(maxMappedEnd + 0x1000L)
-    val syscalls = LinuxSyscallBridge(memory, arch, rootFsDir)
+    memory.initProgramBreak(linkedSuccess.maxMappedEnd + 0x1000L)
+    val syscalls = LinuxSyscallBridge(memory, arch, rootFsDir, stdinText = stdinText)
 
     // Setup stack with argc & argv strings
-    var sp = STACK_TOP - 256L
+    val sp = STACK_TOP - 256L
     val argvPtrs = mutableListOf<Long>()
-    val allArgs = listOf("linexec-proc") + args
+    val allArgs = listOf(executableName) + args
     var strCursor = STACK_TOP - 4096L
     for (arg in allArgs) {
       memory.writeCString(strCursor, arg)
@@ -151,8 +147,10 @@ class UserspaceElfVm {
     memory.writeLongLE(ptrOff + 8L, 0L) // envp null terminator
 
     return when (arch) {
-      CpuArchitecture.X86_64 -> runX86_64(entryPoint, sp, memory, syscalls, startMs)
-      CpuArchitecture.AARCH64 -> runAarch64(entryPoint, sp, memory, syscalls, startMs)
+      CpuArchitecture.X86_64 ->
+        runX86_64(linkedSuccess.entryPoint, sp, memory, syscalls, startMs, linkedSuccess.loadedLibraries)
+      CpuArchitecture.AARCH64 ->
+        runAarch64(linkedSuccess.entryPoint, sp, memory, syscalls, startMs, linkedSuccess.loadedLibraries)
       else -> throw IllegalStateException()
     }
   }
@@ -163,6 +161,7 @@ class UserspaceElfVm {
     mem: VirtualMemory,
     sys: LinuxSyscallBridge,
     startMs: Long,
+    loadedLibraries: List<String>,
   ): VmExecutionResult {
     // Registers: 0=rax,1=rcx,2=rdx,3=rbx,4=rsp,5=rbp,6=rsi,7=rdi,8..15=r8..r15
     val regs = LongArray(16)
@@ -360,6 +359,127 @@ class UserspaceElfVm {
             setFlags(res, regs[rm].toULong() < regs[reg].toULong())
           }
         }
+        0x03 -> { // ADD r, r/m
+          val modrm = mem.readByte(rip).toInt() and 0xFF
+          rip++
+          val mod = (modrm ushr 6) and 3
+          val reg = ((modrm ushr 3) and 7) + rexR
+          val rm = (modrm and 7) + rexB
+          val rhs =
+            if (mod == 3) regs[rm]
+            else {
+              val addr = decodeMemAddress(mod, rm, mem, regs, rip).also { rip = it.second }.first
+              if (rexW) mem.readLongLE(addr) else (mem.readIntLE(addr).toLong() and 0xFFFF_FFFFL)
+            }
+          val res = regs[reg] + rhs
+          regs[reg] = if (rexW) res else (res and 0xFFFF_FFFFL)
+          setFlags(regs[reg])
+        }
+        0x2B -> { // SUB r, r/m
+          val modrm = mem.readByte(rip).toInt() and 0xFF
+          rip++
+          val mod = (modrm ushr 6) and 3
+          val reg = ((modrm ushr 3) and 7) + rexR
+          val rm = (modrm and 7) + rexB
+          val rhs =
+            if (mod == 3) regs[rm]
+            else {
+              val addr = decodeMemAddress(mod, rm, mem, regs, rip).also { rip = it.second }.first
+              if (rexW) mem.readLongLE(addr) else (mem.readIntLE(addr).toLong() and 0xFFFF_FFFFL)
+            }
+          val res = regs[reg] - rhs
+          val carry = regs[reg].toULong() < rhs.toULong()
+          regs[reg] = if (rexW) res else (res and 0xFFFF_FFFFL)
+          setFlags(regs[reg], carry)
+        }
+        0x33 -> { // XOR r, r/m
+          val modrm = mem.readByte(rip).toInt() and 0xFF
+          rip++
+          val mod = (modrm ushr 6) and 3
+          val reg = ((modrm ushr 3) and 7) + rexR
+          val rm = (modrm and 7) + rexB
+          val rhs =
+            if (mod == 3) regs[rm]
+            else {
+              val addr = decodeMemAddress(mod, rm, mem, regs, rip).also { rip = it.second }.first
+              if (rexW) mem.readLongLE(addr) else (mem.readIntLE(addr).toLong() and 0xFFFF_FFFFL)
+            }
+          val res = regs[reg] xor rhs
+          regs[reg] = if (rexW) res else (res and 0xFFFF_FFFFL)
+          setFlags(regs[reg])
+        }
+        0x3B -> { // CMP r, r/m
+          val modrm = mem.readByte(rip).toInt() and 0xFF
+          rip++
+          val mod = (modrm ushr 6) and 3
+          val reg = ((modrm ushr 3) and 7) + rexR
+          val rm = (modrm and 7) + rexB
+          val rhs =
+            if (mod == 3) regs[rm]
+            else {
+              val addr = decodeMemAddress(mod, rm, mem, regs, rip).also { rip = it.second }.first
+              if (rexW) mem.readLongLE(addr) else (mem.readIntLE(addr).toLong() and 0xFFFF_FFFFL)
+            }
+          val res = regs[reg] - rhs
+          setFlags(res, regs[reg].toULong() < rhs.toULong())
+        }
+        0x85 -> { // TEST r/m, r
+          val modrm = mem.readByte(rip).toInt() and 0xFF
+          rip++
+          val mod = (modrm ushr 6) and 3
+          val reg = ((modrm ushr 3) and 7) + rexR
+          val rm = (modrm and 7) + rexB
+          val lhs =
+            if (mod == 3) regs[rm]
+            else {
+              val addr = decodeMemAddress(mod, rm, mem, regs, rip).also { rip = it.second }.first
+              if (rexW) mem.readLongLE(addr) else (mem.readIntLE(addr).toLong() and 0xFFFF_FFFFL)
+            }
+          val masked = (if (rexW) lhs and regs[reg] else ((lhs and regs[reg]) and 0xFFFF_FFFFL))
+          setFlags(masked)
+        }
+        0x68 -> { // PUSH imm32
+          val imm = mem.readIntLE(rip).toLong()
+          rip += 4
+          regs[4] -= 8L
+          mem.writeLongLE(regs[4], imm)
+        }
+        0x6A -> { // PUSH imm8
+          val imm = mem.readByte(rip).toLong()
+          rip++
+          regs[4] -= 8L
+          mem.writeLongLE(regs[4], imm)
+        }
+        0x81 -> { // Group 1 r/m, imm32
+          val modrm = mem.readByte(rip).toInt() and 0xFF
+          rip++
+          val mod = (modrm ushr 6) and 3
+          val subOp = (modrm ushr 3) and 7
+          val rm = (modrm and 7) + rexB
+          if (mod == 3) {
+            val imm = mem.readIntLE(rip).toLong()
+            rip += 4
+            when (subOp) {
+              0 -> {
+                regs[rm] = regs[rm] + imm
+                setFlags(regs[rm])
+              }
+              4 -> {
+                regs[rm] = regs[rm] and imm
+                setFlags(regs[rm])
+              }
+              5 -> {
+                val carry = regs[rm].toULong() < imm.toULong()
+                regs[rm] = regs[rm] - imm
+                setFlags(regs[rm], carry)
+              }
+              7 -> {
+                val res = regs[rm] - imm
+                setFlags(res, regs[rm].toULong() < imm.toULong())
+              }
+            }
+          }
+        }
         0x83 -> { // Group 1 r/m, imm8
           val modrm = mem.readByte(rip).toInt() and 0xFF
           rip++
@@ -406,17 +526,39 @@ class UserspaceElfVm {
             regs[2] = (dividend % divisor).toLong()
           }
         }
-        0xFF -> { // INC / DEC
+        0xFF -> { // INC / DEC / CALL r/m / JMP r/m / PUSH r/m
           val modrm = mem.readByte(rip).toInt() and 0xFF
           rip++
+          val mod = (modrm ushr 6) and 3
           val subOp = (modrm ushr 3) and 7
           val rm = (modrm and 7) + rexB
-          if (subOp == 0) {
-            regs[rm]++
-            setFlags(regs[rm])
-          } else if (subOp == 1) {
-            regs[rm]--
-            setFlags(regs[rm])
+          val targetVal =
+            if (mod == 3) regs[rm]
+            else {
+              val addr = decodeMemAddress(mod, rm, mem, regs, rip).also { rip = it.second }.first
+              mem.readLongLE(addr)
+            }
+          when (subOp) {
+            0 -> if (mod == 3) {
+              regs[rm]++
+              setFlags(regs[rm])
+            }
+            1 -> if (mod == 3) {
+              regs[rm]--
+              setFlags(regs[rm])
+            }
+            2 -> { // CALL r/m64
+              regs[4] -= 8L
+              mem.writeLongLE(regs[4], rip)
+              rip = targetVal
+            }
+            4 -> { // JMP r/m64 (PLT/GOT)
+              rip = targetVal
+            }
+            6 -> { // PUSH r/m64
+              regs[4] -= 8L
+              mem.writeLongLE(regs[4], targetVal)
+            }
           }
         }
         0xEB -> { // JMP rel8
@@ -471,12 +613,45 @@ class UserspaceElfVm {
         0x0F -> {
           val op2 = mem.readByte(rip).toInt() and 0xFF
           rip++
-          if (op2 == 0x05) { // SYSCALL
-            val ret = sys.handleSyscall(regs[0], regs[7], regs[6], regs[2], regs[10])
-            regs[0] = ret
-          } else {
-            faultMsg = "SIGILL: unsupported 0x0F 0x${op2.toString(16)} at 0x${(rip - 2).toString(16)}"
-            break
+          when (op2) {
+            0x05 -> { // SYSCALL
+              val ret = sys.handleSyscall(regs[0], regs[7], regs[6], regs[2], regs[10])
+              regs[0] = ret
+            }
+            0xB6, 0xB7 -> { // MOVZX r, r/m8 or r/m16
+              val modrm = mem.readByte(rip).toInt() and 0xFF
+              rip++
+              val mod = (modrm ushr 6) and 3
+              val reg = ((modrm ushr 3) and 7) + rexR
+              val rm = (modrm and 7) + rexB
+              val raw =
+                if (mod == 3) regs[rm]
+                else {
+                  val addr = decodeMemAddress(mod, rm, mem, regs, rip).also { rip = it.second }.first
+                  if (op2 == 0xB6) mem.readByte(addr).toLong() else mem.readShortLE(addr).toLong()
+                }
+              val mask = if (op2 == 0xB6) 0xFFL else 0xFFFFL
+              regs[reg] = raw and mask
+            }
+            0xAF -> { // IMUL r, r/m
+              val modrm = mem.readByte(rip).toInt() and 0xFF
+              rip++
+              val mod = (modrm ushr 6) and 3
+              val reg = ((modrm ushr 3) and 7) + rexR
+              val rm = (modrm and 7) + rexB
+              val rhs =
+                if (mod == 3) regs[rm]
+                else {
+                  val addr = decodeMemAddress(mod, rm, mem, regs, rip).also { rip = it.second }.first
+                  if (rexW) mem.readLongLE(addr) else mem.readIntLE(addr).toLong()
+                }
+              val res = regs[reg] * rhs
+              regs[reg] = if (rexW) res else (res and 0xFFFF_FFFFL)
+            }
+            else -> {
+              faultMsg = "SIGILL: unsupported 0x0F 0x${op2.toString(16)} at 0x${(rip - 2).toString(16)}"
+              break
+            }
           }
         }
         0xCC -> {
@@ -509,6 +684,7 @@ class UserspaceElfVm {
       terminatedByFault = faultMsg != null,
       wroteToFramebuffer = sys.wroteToFramebuffer,
       framebufferBitmap = if (sys.wroteToFramebuffer) sys.framebuffer.toImageBitmap() else null,
+      loadedLibraries = loadedLibraries,
     )
   }
 
@@ -558,6 +734,7 @@ class UserspaceElfVm {
     mem: VirtualMemory,
     sys: LinuxSyscallBridge,
     startMs: Long,
+    loadedLibraries: List<String>,
   ): VmExecutionResult {
     // x0..x30, x31 is SP/XZR depending on instruction
     val x = LongArray(32)
@@ -592,12 +769,29 @@ class UserspaceElfVm {
         u == 0xD65F03C0u -> { // RET
           pc = x[30]
         }
+        (u and 0xFFFFFC1Fu) == 0xD61F0000u -> { // BR Xn
+          val rn = ((u shr 5) and 0x1Fu).toInt()
+          pc = if (rn == 31) 0L else x[rn]
+        }
+        (u and 0xFFFFFC1Fu) == 0xD63F0000u -> { // BLR Xn
+          val rn = ((u shr 5) and 0x1Fu).toInt()
+          x[30] = nextPc
+          pc = if (rn == 31) 0L else x[rn]
+        }
         (u and 0x9F000000u) == 0x10000000u -> { // ADR Xd, label
           val rd = (u and 0x1Fu).toInt()
           val immlo = ((u shr 29) and 0x3u).toLong()
           val immhi = ((u shr 5) and 0x7FFFFu).toLong()
           val imm21 = signExtend((immhi shl 2) or immlo, 21)
           if (rd != 31) x[rd] = pc + imm21
+          pc = nextPc
+        }
+        (u and 0x9F000000u) == 0x90000000u -> { // ADRP Xd, label
+          val rd = (u and 0x1Fu).toInt()
+          val immlo = ((u shr 29) and 0x3u).toLong()
+          val immhi = ((u shr 5) and 0x7FFFFu).toLong()
+          val imm21 = signExtend((immhi shl 2) or immlo, 21)
+          if (rd != 31) x[rd] = (pc and -4096L) + (imm21 shl 12)
           pc = nextPc
         }
         (u and 0x7F800000u) == 0x52800000u -> { // MOVZ (32/64)
@@ -670,11 +864,38 @@ class UserspaceElfVm {
           if (rt != 31) x[rt] = mem.readLongLE(x[rn] + imm12)
           pc = nextPc
         }
+        (u and 0xFFC00000u) == 0xB9400000u -> { // LDR Wt, [Xn, #imm12*4]
+          val rt = (u and 0x1Fu).toInt()
+          val rn = ((u shr 5) and 0x1Fu).toInt()
+          val imm12 = ((u shr 10) and 0xFFFu).toLong() * 4L
+          if (rt != 31) x[rt] = mem.readIntLE(x[rn] + imm12).toLong() and 0xFFFF_FFFFL
+          pc = nextPc
+        }
         (u and 0xFFC00000u) == 0xB9000000u -> { // STR Wt, [Xn, #imm12*4]
           val rt = (u and 0x1Fu).toInt()
           val rn = ((u shr 5) and 0x1Fu).toInt()
           val imm12 = ((u shr 10) and 0xFFFu).toLong() * 4L
           mem.writeIntLE(x[rn] + imm12, if (rt == 31) 0 else x[rt].toInt())
+          pc = nextPc
+        }
+        (u and 0xFE400000u) == 0xA8000000u || (u and 0xFE400000u) == 0xA9000000u -> { // STP / LDP 64-bit
+          val isLoad = ((u shr 22) and 1u) != 0u
+          val isPre = (u and 0x01800000u) == 0x01800000u
+          val isPost = (u and 0x01800000u) == 0x00800000u
+          val rt = (u and 0x1Fu).toInt()
+          val rn = ((u shr 5) and 0x1Fu).toInt()
+          val rt2 = ((u shr 10) and 0x1Fu).toInt()
+          val imm7 = signExtend(((u shr 15) and 0x7Fu).toLong(), 7) * 8L
+          val base = x[rn]
+          val addr = if (isPost) base else base + imm7
+          if (isLoad) {
+            if (rt != 31) x[rt] = mem.readLongLE(addr)
+            if (rt2 != 31) x[rt2] = mem.readLongLE(addr + 8L)
+          } else {
+            mem.writeLongLE(addr, if (rt == 31) 0L else x[rt])
+            mem.writeLongLE(addr + 8L, if (rt2 == 31) 0L else x[rt2])
+          }
+          if (isPre || isPost) x[rn] = base + imm7
           pc = nextPc
         }
         (u and 0xFFC00000u) == 0x39000000u -> { // STRB Wt, [Xn, #imm12]
@@ -749,6 +970,7 @@ class UserspaceElfVm {
       terminatedByFault = faultMsg != null,
       wroteToFramebuffer = sys.wroteToFramebuffer,
       framebufferBitmap = if (sys.wroteToFramebuffer) sys.framebuffer.toImageBitmap() else null,
+      loadedLibraries = loadedLibraries,
     )
   }
 }

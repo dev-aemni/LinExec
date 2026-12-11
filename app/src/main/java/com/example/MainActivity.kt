@@ -95,6 +95,13 @@ fun LinExecApp(viewModel: LinExecViewModel = viewModel()) {
       }
     }
 
+  val importFolderLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri: Uri? ->
+      if (treeUri != null) {
+        viewModel.importExternalFolder(treeUri)
+      }
+    }
+
   val isFullscreenX11 = uiState.activeTab == AppTab.X11_DISPLAY && uiState.x11Config.fullscreen
   if (isFullscreenX11) {
     BackHandler { viewModel.toggleX11Fullscreen() }
@@ -170,6 +177,7 @@ fun LinExecApp(viewModel: LinExecViewModel = viewModel()) {
                 hostKernelRelease = uiState.hostKernelRelease,
                 isRunning = uiState.isRunning,
                 onImportClick = { importLauncher.launch(arrayOf("*/*")) },
+                onImportFolderClick = { importFolderLauncher.launch(null) },
                 onOpenX11Desktop = { viewModel.selectTab(AppTab.X11_DISPLAY) },
                 onOpenContainer = viewModel::openX11Container,
                 onCycleResolution = {

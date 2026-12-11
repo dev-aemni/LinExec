@@ -167,26 +167,33 @@ object ElfParser {
         sections = sections,
       )
 
-    val isStaticVmSupported =
+    val isSupportedArch64 =
       is64Bit &&
         isLittleEndian &&
         (arch == CpuArchitecture.X86_64 || arch == CpuArchitecture.AARCH64) &&
-        interpreter == null &&
-        neededLibs.isEmpty() &&
         segments.any { it.type == "PT_LOAD" }
+    val isStaticVmSupported = isSupportedArch64 && interpreter == null && neededLibs.isEmpty()
+    val isDynamicVmCandidate = isSupportedArch64 && (interpreter != null || neededLibs.isNotEmpty())
 
     val notes = buildList {
-      if (isStaticVmSupported) {
-        add("Static ${arch.label} ELF64 ready for Userspace Syscall VM execution.")
-      } else {
-        if (interpreter != null) {
-          add("Dynamic ELF requires loader $interpreter and ${neededLibs.size} shared libraries.")
+      when {
+        isStaticVmSupported ->
+          add("Static ${arch.label} ELF64 ready for Userspace Syscall VM execution.")
+        isDynamicVmCandidate -> {
+          add(
+            "Dynamic ${arch.label} ELF64 (${neededLibs.size} shared lib deps). " +
+              "Userspace linker resolves .so files from the app's imported folder or /usr/lib."
+          )
+          if (interpreter != null) add("PT_INTERP: $interpreter")
+          if (neededLibs.isNotEmpty()) add("DT_NEEDED: ${neededLibs.joinToString(", ")}")
         }
-        if (arch != CpuArchitecture.X86_64 && arch != CpuArchitecture.AARCH64) {
-          add("Userspace CPU translator currently targets x86-64 and AArch64 ELF64.")
-        }
-        if (neededLibs.isNotEmpty()) {
-          add("Mount required libs into /usr/lib or enable glibc/bionic syscall shim.")
+        else -> {
+          if (arch != CpuArchitecture.X86_64 && arch != CpuArchitecture.AARCH64) {
+            add("Userspace CPU translator currently targets x86-64 and AArch64 ELF64.")
+          }
+          if (neededLibs.isNotEmpty()) {
+            add("Requires shared libraries: ${neededLibs.joinToString(", ")}")
+          }
         }
       }
     }
@@ -194,9 +201,10 @@ object ElfParser {
     val backend =
       when {
         isStaticVmSupported -> "Userspace ELF VM"
+        isDynamicVmCandidate -> "Userspace ELF VM (Dynamic)"
         interpreter?.contains("bionic") == true || interpreter?.contains("linker") == true ->
           "Android Kernel Host"
-        else -> "Userspace ELF VM (Inspection / Shim)"
+        else -> "Userspace ELF VM (Inspect)"
       }
 
     return BinaryInspection(
